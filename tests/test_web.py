@@ -1,5 +1,6 @@
 import http.cookiejar
 import json
+import os
 import ssl
 import threading
 import time
@@ -214,7 +215,9 @@ def test_https_self_signed(tmp_path):
         cookie = next(iter(b.jar))
         assert cookie.secure
         from ferry.config import data_dir
-        assert (data_dir() / "web-cert.pem").exists() and (data_dir() / "web-key.pem").stat().st_mode & 0o077 == 0
+        assert (data_dir() / "web-cert.pem").exists()
+        if os.name != "nt":                      # Windows has no mode bits; the profile folder is private there
+            assert (data_dir() / "web-key.pem").stat().st_mode & 0o077 == 0
     finally:
         d.stop()
         t.join(20)
