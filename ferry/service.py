@@ -223,3 +223,139 @@ def status() -> tuple[bool, str | None]:
     if sys.platform == "darwin":
         return _mac_status()
     return _linux_status()
+
+
+# ------------------------------------------------- Linux system web service --
+# "sudo ferry web install": a systemd *system* service that starts at boot, with the
+# browser interface turned on. Its data lives in /var/lib/ferry (config.SYSTEM_HOME).
+SYSTEM_UNIT = "ferry-web.service"
+SYSTEM_UNIT_PATH = Path("/etc/systemd/system") / SYSTEM_UNIT
+SYSTEM_BIN_DIR = Path("/opt/ferry")
+SYSTEM_LINK = Path("/usr/local/bin/ferry")
+SYSTEM_API_PORT = 47831        # differs from the per-user default, so both can run on one machine
+
+
+def system_unit_text(exec_cmd: list[str], user: str, home: str, workdir: str | None = None) -> str:
+    lines = [
+        "[Unit]",
+        "Description=Ferry file copy & sync service with web interface",
+        "After=network-online.target",
+        "Wants=network-online.target",
+        "",
+        "[Service]",
+        "Type=simple",
+        f"User={user}",
+        f'Environment="FERRY_HOME={home}"',
+        f"ExecStart={shlex.join(exec_cmd)}",
+    ]
+    if workdir:
+        lines.append(f"WorkingDirectory={workdir}")
+    lines += [
+        "Restart=on-failure",
+        "RestartSec=5",
+        "KillSignal=SIGTERM",
+        "TimeoutStopSec=60",
+        "",
+        "[Install]",
+        "WantedBy=multi-user.target",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def _system_exec() -> tuple[list[str], str | None]:
+    """Command for the unit; a portable 'ferry' binary is copied to /opt/ferry so the service
+    keeps working when the downloaded folder is moved or deleted."""
+    if getattr(sys, "frozen", False):
+        here = Path(sys.executable).resolve()
+        src = here if here.name == "ferry" else here.parent / "ferry"
+        if not src.exists():
+            src = here                       # ferry-gui also understands every command
+        SYSTEM_BIN_DIR.mkdir(parents=True, exist_ok=True)
+        target = SYSTEM_BIN_DIR / "ferry"
+        if src.resolve() != target.resolve():
+            tmp = target.with_suffix(".new")
+            shutil.copy2(src, tmp)
+            os.chmod(tmp, 0o755)
+            os.replace(tmp, target)
+        if not SYSTEM_LINK.exists() or (SYSTEM_LINK.is_symlink() and os.readlink(SYSTEM_LINK) == str(target)):
+            SYSTEM_LINK.unlink(missing_ok=True)
+            SYSTEM_LINK.symlink_to(target)
+        return [str(target), "web", "run"], None
+    from ferry.config import exe_dir
+    return [sys.executable, "-m", "ferry", "web", "run"], str(exe_dir())
+
+
+def install_system_web(user: str = "root", host: str | None = None, port: int | None = None,
+                       tls: bool | None = None, password: str | None = None) -> str:
+    import pwd
+
+    from ferry.config import SYSTEM_HOME, Config
+    if os.geteuid() != 0:
+        raise PermissionError("installing the system service needs admin rights: run it with sudo")
+    if not shutil.which("systemctl"):
+        raise RuntimeError("systemd is not available on this machine; use 'ferry web run' instead")
+    try:
+        pw = pwd.getpwnam(user)
+    except KeyError:
+        raise ValueError(f"no such user: {user}") from None
+    SYSTEM_HOME.mkdir(parents=True, exist_ok=True)
+    cfg = Config(SYSTEM_HOME / "config.json")
+    if cfg.get("api.port") == 47821:
+        cfg.set("api.port", SYSTEM_API_PORT)
+    cfg.set("web.enabled", True)
+    if host:
+        cfg.set("web.host", host)
+    if port:
+        cfg.set("web.port", int(port))
+    if tls is not None:
+        cfg.set("web.tls", bool(tls))
+    if password:
+        from ferry.web import hash_password
+        cfg.set("web.password_hash", hash_password(password))
+    for root, dirs, files in os.walk(SYSTEM_HOME):          # the service user owns its data
+        for name in [root] + [os.path.join(root, x) for x in dirs + files]:
+            os.chown(name, pw.pw_uid, pw.pw_gid)
+    os.chmod(SYSTEM_HOME, 0o700)
+    cmd, workdir = _system_exec()
+    SYSTEM_UNIT_PATH.write_text(system_unit_text(cmd, user, str(SYSTEM_HOME), workdir), encoding="utf-8")
+    _run(["systemctl", "daemon-reload"])
+    r = _run(["systemctl", "enable", "--now", SYSTEM_UNIT])
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip() or "systemctl enable failed")
+    _run(["systemctl", "restart", SYSTEM_UNIT])         # pick up a changed binary/config on reinstall
+    from ferry.web import urls
+    return ("Installed and started the system service " + SYSTEM_UNIT + f" (runs as {user}, data in {SYSTEM_HOME}).\n"
+            "Open Ferry in a browser on your network:\n  " + "\n  ".join(urls(cfg)))
+
+
+def uninstall_system_web(purge: bool = False) -> str:
+    from ferry.config import SYSTEM_HOME
+    if os.geteuid() != 0:
+        raise PermissionError("removing the system service needs admin rights: run it with sudo")
+    msgs = []
+    if SYSTEM_UNIT_PATH.exists():
+        _run(["systemctl", "disable", "--now", SYSTEM_UNIT])
+        SYSTEM_UNIT_PATH.unlink()
+        _run(["systemctl", "daemon-reload"])
+        msgs.append(f"Removed {SYSTEM_UNIT}.")
+    target = SYSTEM_BIN_DIR / "ferry"
+    if SYSTEM_LINK.is_symlink() and os.readlink(SYSTEM_LINK) == str(target):
+        SYSTEM_LINK.unlink()
+    if SYSTEM_BIN_DIR.exists():
+        shutil.rmtree(SYSTEM_BIN_DIR, ignore_errors=True)
+        msgs.append(f"Removed {SYSTEM_BIN_DIR}.")
+    if purge and SYSTEM_HOME.exists():
+        shutil.rmtree(SYSTEM_HOME, ignore_errors=True)
+        msgs.append(f"Deleted its data {SYSTEM_HOME} (jobs, history, settings).")
+    elif SYSTEM_HOME.exists():
+        msgs.append(f"Kept its data in {SYSTEM_HOME} (add --purge to delete it).")
+    return " ".join(msgs) or "The system service was not installed."
+
+
+def system_web_status() -> dict:
+    if not sys.platform.startswith("linux"):
+        return {"installed": False}
+    installed = SYSTEM_UNIT_PATH.exists()
+    active = _run(["systemctl", "is-active", SYSTEM_UNIT]).stdout.strip() if installed and shutil.which("systemctl") else ""
+    return {"installed": installed, "active": active, "unit": str(SYSTEM_UNIT_PATH)}

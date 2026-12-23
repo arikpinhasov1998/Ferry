@@ -60,6 +60,19 @@ jobs:
           mkdir -p smoke/src && echo hello > smoke/src/a.txt
           $F copy smoke/src smoke/dst --local -q
           test -f smoke/dst/a.txt
+      - name: Smoke test (web interface)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then F=dist/ferry.exe; else F=dist/ferry; fi
+          export FERRY_HOME="$PWD/smoke/web-home"
+          $F config set api.port 47995
+          $F web run --host 127.0.0.1 --port 18765 > smoke/web.log 2>&1 &
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:18765/app.js > /dev/null && break; sleep 1; done
+          cat smoke/web.log
+          curl -sf http://127.0.0.1:18765/ | grep -q "<title>Ferry</title>"
+          curl -sf http://127.0.0.1:18765/app.js | grep -q "Ferry web interface"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18765/api/status)" = "401"
+          $F daemon stop
       - uses: actions/upload-artifact@v7
         with:
           name: ferry-${{ matrix.os }}

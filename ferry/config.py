@@ -36,7 +36,21 @@ DEFAULTS = {
     "auto_resume": True,            # resume interrupted runs when the daemon starts
     "history_keep": 200,
     "ui": {"theme": "system"},      # desktop app and terminal UI: system | light | dark
+    "web": {                        # browser interface (ferry web run / ferry web install)
+        "enabled": False,
+        "host": "0.0.0.0",          # 0.0.0.0 = every network address of this machine
+        "port": 8765,
+        "tls": False,               # HTTPS (self-signed certificate unless cert/key are given)
+        "cert": "",
+        "key": "",
+        "username": "admin",
+        "password_hash": "",
+        "session_hours": 12,
+    },
 }
+
+# Data folder of the system-wide service installed with "sudo ferry web install" (Linux).
+SYSTEM_HOME = Path("/var/lib/ferry")
 
 
 def exe_dir() -> Path:
@@ -53,6 +67,8 @@ def data_dir() -> Path:
         base = exe_dir()
         if (base / "ferry-data").is_dir() or (base / "ferry.portable").exists():
             p = base / "ferry-data"
+        elif _owns_system_home():
+            p = SYSTEM_HOME             # the system service's data: "sudo ferry status" talks to it
         elif os.name == "nt":
             p = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Ferry"
         elif sys.platform == "darwin":
@@ -63,6 +79,16 @@ def data_dir() -> Path:
     for sub in ("runs", "logs"):
         (p / sub).mkdir(exist_ok=True)
     return p
+
+
+def _owns_system_home() -> bool:
+    """True when the system-wide service exists and runs as this user (usually root)."""
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        return (SYSTEM_HOME / "config.json").stat().st_uid == os.geteuid()
+    except OSError:
+        return False
 
 
 def _deep_merge(base: dict, override: dict) -> dict:
@@ -91,11 +117,24 @@ class Config:
         self.data: dict = {}
         self.load()
 
+    def _file_mtime(self):
+        try:
+            return self.path.stat().st_mtime_ns
+        except OSError:
+            return None
+
+    def refresh(self):
+        """Re-read the file if another process (e.g. 'ferry web passwd') changed it."""
+        with self._lock:
+            if self._file_mtime() != getattr(self, "_mtime", None):
+                self.load()
+
     def load(self):
         with self._lock:
             raw = {}
             if self.path.exists():
                 raw = json.loads(self.path.read_text(encoding="utf-8") or "{}")
+            self._mtime = self._file_mtime()
             self.data = _deep_merge(DEFAULTS, raw)
             if not self.data["api"].get("token"):
                 self.data["api"]["token"] = secrets.token_urlsafe(24)
@@ -106,6 +145,7 @@ class Config:
     def save(self):
         with self._lock:
             _write_private(self.path, json.dumps(self.data, indent=2))
+            self._mtime = self._file_mtime()
 
     def get(self, dotted: str, default=None):
         cur = self.data

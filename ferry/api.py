@@ -27,6 +27,8 @@ def _mask(cfg: dict) -> dict:
     if tok:
         c["telegram"]["token"] = tok[:6] + "…" + tok[-4:]
     c.get("api", {}).pop("token", None)
+    web = c.get("web", {})
+    web["password_set"] = bool(web.pop("password_hash", ""))
     return c
 
 

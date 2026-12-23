@@ -25,7 +25,7 @@ from ferry import __version__
 from ferry.util import busy_bar, human_bytes, human_duration, progress_bar, progress_mode
 
 SUBCOMMANDS = {"copy", "mirror", "move", "robo", "job", "jobs", "status", "runs", "history", "pause", "resume",
-               "cancel", "confirm", "errors", "log", "daemon", "service", "shortcut", "telegram", "config", "tui", "gui",
+               "cancel", "confirm", "errors", "log", "daemon", "service", "shortcut", "telegram", "web", "config", "tui", "gui",
                "version", "help", "-h", "--help", "--version"}
 
 FINAL = {"done", "completed_with_errors", "failed", "cancelled", "interrupted"}
@@ -611,6 +611,125 @@ def cmd_service(a) -> int:
     return 0
 
 
+def _ask_new_password(prompt="New web password") -> str:
+    from ferry.web import password_problem
+    while True:
+        pw = getpass.getpass(f"{prompt} (at least 8 characters): ")
+        problem = password_problem(pw)
+        if problem:
+            _out(problem)
+            continue
+        if getpass.getpass("Type it again: ") != pw:
+            _out("The two passwords are different, try again.")
+            continue
+        return pw
+
+
+def _ensure_web_password(cfg) -> str | None:
+    """Make sure a web password exists. Returns a generated one that must be shown, if any."""
+    from ferry.web import hash_password, random_password
+    if cfg.get("web.password_hash"):
+        return None
+    if sys.stdin and sys.stdin.isatty():
+        _out(f"Set the password for the web login (user name: {cfg.get('web.username', 'admin')}).")
+        cfg.set("web.password_hash", hash_password(_ask_new_password()))
+        return None
+    pw = random_password()
+    cfg.set("web.password_hash", hash_password(pw))
+    return pw
+
+
+def cmd_web(a) -> int:
+    from ferry import service
+    from ferry.api import Client
+    from ferry.config import Config
+    from ferry.web import hash_password, urls
+    sub = a.web_cmd or "status"
+    if sub == "run":
+        from ferry.daemon import Daemon
+        cfg = Config()
+        if Client(cfg).alive():
+            _err("Ferry's background service is already running for this user (for example started by the "
+                 "desktop app).\nEither stop it first:  ferry daemon stop\n"
+                 "or turn the web interface on for it:  ferry web enable")
+            return 2
+        generated = _ensure_web_password(cfg)
+        if generated:
+            _out(f"No web password was set, so one was created:\n  user: {cfg.get('web.username', 'admin')}"
+                 f"\n  password: {generated}\nChange it in Settings on the web page or with: ferry web passwd")
+        overrides = {k: v for k, v in (("host", a.host), ("port", a.port), ("tls", a.tls),
+                                       ("cert", a.cert), ("key", a.key)) if v is not None}
+        if a.cert:
+            overrides.setdefault("tls", True)
+        _out("Starting Ferry with its web interface. Press Ctrl+C to stop.")
+        return Daemon(cfg, web=overrides).run_forever()
+    if sub == "install":
+        if not sys.platform.startswith("linux"):
+            _err("The system service is for Linux servers. Elsewhere use: ferry web enable + ferry service install")
+            return 2
+        if os.geteuid() != 0:
+            _err("Installing the system service needs admin rights. Run:  sudo " + " ".join(
+                [os.path.basename(sys.argv[0]) or "ferry"] + sys.argv[1:]))
+            return 2
+        from ferry.config import SYSTEM_HOME
+        existing = Config(SYSTEM_HOME / "config.json") if (SYSTEM_HOME / "config.json").exists() else None
+        password = None
+        if not (existing and existing.get("web.password_hash")):
+            if sys.stdin and sys.stdin.isatty():
+                _out("Choose the password for the web login (user name: admin).")
+                password = _ask_new_password()
+            else:
+                from ferry.web import random_password
+                password = random_password()
+                _out(f"Web login: admin / {password}   (change it in Settings or with: sudo ferry web passwd)")
+        _out(service.install_system_web(a.run_as, a.host, a.port, a.tls, password))
+        return 0
+    if sub == "uninstall":
+        _out(service.uninstall_system_web(a.purge))
+        return 0
+    cfg = Config()
+    if sub == "passwd":
+        if a.username:
+            cfg.set("web.username", a.username)
+        cfg.set("web.password_hash", hash_password(_ask_new_password()))
+        _out(f"Password saved for user '{cfg.get('web.username', 'admin')}'. It is used from the next sign-in.")
+        return 0
+    if sub in ("enable", "disable"):
+        cfg.set("web.enabled", sub == "enable")
+        if sub == "enable":
+            generated = _ensure_web_password(cfg)
+            if generated:
+                _out(f"Web login: {cfg.get('web.username', 'admin')} / {generated}  (change with: ferry web passwd)")
+        c = Client(cfg)
+        if c.alive():
+            from ferry.daemon import spawn_detached
+            c.post("/shutdown")
+            for _ in range(60):
+                if not c.alive():
+                    break
+                time.sleep(0.5)
+            spawn_detached()
+            _out("Restarted the background service.")
+        if sub == "enable":
+            _out("Web interface on:\n  " + "\n  ".join(urls(cfg)))
+        else:
+            _out("Web interface off.")
+        return 0
+    # status
+    st = service.system_web_status()
+    if st.get("installed"):
+        _out(f"System service: {st['unit']} ({st.get('active') or 'unknown'})")
+    c = Client(cfg)
+    running = c.alive() and c.get("/status").get("web")
+    if running:
+        _out("Web interface running:\n  " + "\n  ".join(running))
+    else:
+        _out("Web interface: " + ("on, but the service is not running (ferry daemon start)" if cfg.get("web.enabled")
+                                   else "off (ferry web run, ferry web enable or sudo ferry web install)"))
+    _out(f"Login user: {cfg.get('web.username', 'admin')} · password {'set' if cfg.get('web.password_hash') else 'NOT set'}")
+    return 0
+
+
 def cmd_shortcut(a) -> int:
     from ferry import shortcut
     if a.shortcut_cmd == "install":
@@ -822,6 +941,28 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("service", help="start automatically at login (no admin): install|uninstall|status")
     sp.add_argument("service_cmd", choices=["install", "uninstall", "status"])
 
+    sp = sub.add_parser("web", help="browser interface: run|install|uninstall|status|passwd|enable|disable")
+    wsub = sp.add_subparsers(dest="web_cmd")
+    wr = wsub.add_parser("run", help="run Ferry with its web interface in this terminal (Ctrl+C stops)")
+    wi = wsub.add_parser("install", help="Linux: install as a system service that starts at boot (sudo)")
+    for x in (wr, wi):
+        x.add_argument("--host", help="address to listen on (default 0.0.0.0 = all; 127.0.0.1 = this machine only)")
+        x.add_argument("--port", type=int, help="port (default 8765)")
+        x.add_argument("--https", dest="tls", action="store_true", default=None,
+                       help="use HTTPS (a self-signed certificate is created unless --cert/--key are given)")
+        x.add_argument("--http", dest="tls", action="store_false", help="plain HTTP")
+    wr.add_argument("--cert", help="HTTPS certificate file (PEM)")
+    wr.add_argument("--key", help="HTTPS private key file (PEM)")
+    wi.add_argument("--user", dest="run_as", default="root",
+                    help="system user the service runs as (default root: can copy every file and keep owners)")
+    wu = wsub.add_parser("uninstall", help="Linux: remove the system service (sudo)")
+    wu.add_argument("--purge", action="store_true", help="also delete its jobs, history and settings")
+    wsub.add_parser("status", help="is the web interface on, and where")
+    wp = wsub.add_parser("passwd", help="set the web login password")
+    wp.add_argument("--username", help="change the login name too (default admin)")
+    wsub.add_parser("enable", help="turn the web interface on for the background service")
+    wsub.add_parser("disable", help="turn the web interface off")
+
     sp = sub.add_parser("shortcut", help="add Ferry with its icon to the Start menu / app menu: install|uninstall|status")
     sp.add_argument("shortcut_cmd", choices=["install", "uninstall", "status"])
 
@@ -917,6 +1058,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_service(a)
         if cmd == "shortcut":
             return cmd_shortcut(a)
+        if cmd == "web":
+            return cmd_web(a)
         if cmd == "telegram":
             return cmd_telegram(a)
         if cmd == "config":

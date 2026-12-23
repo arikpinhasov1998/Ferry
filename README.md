@@ -36,7 +36,7 @@ install it: just unzip and double-click.
 | 🌍 **Anywhere** | Disks, USB sticks, network shares, other computers over SSH (SFTP), and 70+ clouds (Google Drive, OneDrive, Dropbox, S3…). |
 | 🔐 **Permissions too** | Keeps dates, attributes, Windows (NTFS) permissions, Linux/macOS permissions, links and extra attributes. |
 | 📱 **Telegram bot** | Ask *"how far along is it? how long is left?"* from your phone, pause or start jobs, and get a message when it's done. |
-| 🖥 **Three ways to use it** | A desktop app, a full-screen terminal app for servers, and simple commands. They all show the same jobs. |
+| 🖥 **Four ways to use it** | A desktop app, a **web page** for servers (open it from any browser or phone), a full-screen terminal app, and simple commands. They all show the same jobs. |
 | 🧰 **Robocopy friendly** | Already know robocopy? `ferry robo C:\src D:\dst /MIR` just works. |
 
 ---
@@ -109,6 +109,7 @@ On macOS/Linux use `./ferry` and paths like `~/Pictures /media/usb/Pictures`.
 | Keep Ferry running after login | Settings → **Install / start at login** | `ferry service install` |
 | Open Ferry from the Start menu / app menu | Settings → **Add to Start menu / app menu** | `ferry shortcut install` |
 | Control it from my phone | Settings → **Set up bot…** | `ferry telegram setup` |
+| Run it on a Linux server and use it from a browser | — | `ferry web run` (once) or `sudo ferry web install` (always) |
 | Use it on a server without a screen | — | `ferry tui` |
 | Switch light / dark mode | Settings → **Theme** | in `ferry tui` press `t` |
 
@@ -123,6 +124,7 @@ with examples. Good places to start:
 - [The desktop app, button by button](docs/GUIDE.md#3-the-desktop-app)
 - [Keeping your files safe](docs/GUIDE.md#6-keeping-your-files-safe) (archive, ask first, dry run, getting files back)
 - [Schedules and live sync](docs/GUIDE.md#7-saved-jobs-schedules-and-live-sync)
+- [The web interface on a Linux server](docs/GUIDE.md#the-web-interface-on-a-linux-server)
 - [The Telegram bot](docs/GUIDE.md#14-the-telegram-bot)
 - [Copying to servers and clouds](docs/GUIDE.md#11-other-computers-and-clouds)
 - [For robocopy users](docs/GUIDE.md#15-for-robocopy-users)

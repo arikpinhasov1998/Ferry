@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>Ferry</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<noscript><p class="noscript">Ferry's web interface needs JavaScript.</p></noscript>
+
+<!-- login -->
+<main id="login" class="login" hidden>
+  <form id="login-form" class="login-card" autocomplete="on">
+    <img src="/icon.svg" alt="" class="login-logo" width="72" height="72">
+    <h1>Ferry</h1>
+    <p class="muted" id="login-machine">Sign in to manage copies on this server</p>
+    <label>User name <input name="username" id="login-user" autocomplete="username" value="admin" required></label>
+    <label>Password <input name="password" id="login-pass" type="password" autocomplete="current-password" required></label>
+    <p class="error" id="login-error" role="alert"></p>
+    <button type="submit" class="primary wide">Sign in</button>
+    <p class="muted small" id="login-hint" hidden>No password is set yet. On the server run <code>ferry web passwd</code>.</p>
+  </form>
+</main>
+
+<!-- app -->
+<div id="app" hidden>
+  <header class="topbar">
+    <div class="brand"><img src="/icon.svg" alt="" width="28" height="28"><span>Ferry</span>
+      <span class="chip" id="machine-chip"></span></div>
+    <div class="summary" id="summary" aria-live="polite"></div>
+    <div class="top-actions">
+      <button class="icon-btn" id="theme-btn" title="Theme: match system" aria-label="Change theme"></button>
+      <button class="ghost" id="logout-btn">Sign out</button>
+    </div>
+  </header>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="activity" aria-selected="true">Activity</button>
+    <button role="tab" data-tab="jobs">Jobs</button>
+    <button role="tab" data-tab="history">History</button>
+    <button role="tab" data-tab="settings">Settings</button>
+  </nav>
+  <div class="banner" id="banner" hidden></div>
+
+  <section id="tab-activity" class="tab">
+    <div class="toolbar">
+      <button class="primary" id="new-copy-btn">+ New copy</button>
+      <button id="pause-all-btn">Pause all</button>
+      <button id="resume-all-btn">Resume all</button>
+    </div>
+    <div id="runs" class="cards"></div>
+    <p class="empty" id="runs-empty" hidden>Nothing running. Click <b>+ New copy</b> to start one.</p>
+  </section>
+
+  <section id="tab-jobs" class="tab" hidden>
+    <div class="toolbar"><button class="primary" id="new-job-btn">+ New job</button></div>
+    <div id="jobs" class="cards"></div>
+    <p class="empty" id="jobs-empty" hidden>No saved jobs yet. A job is a copy you can run again, on a schedule or live.</p>
+  </section>
+
+  <section id="tab-history" class="tab" hidden>
+    <div class="table-wrap"><table id="history" class="table">
+      <thead><tr><th>When</th><th>Job</th><th>Result</th><th class="num">Files</th><th class="num">Data</th>
+        <th class="num">Time</th><th class="num">Failed</th><th></th></tr></thead><tbody></tbody></table></div>
+    <p class="empty" id="history-empty" hidden>No finished runs yet.</p>
+  </section>
+
+  <section id="tab-settings" class="tab settings" hidden>
+    <fieldset>
+      <legend>Appearance</legend>
+      <label class="row">Theme
+        <select id="s-theme"><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <p class="muted small">Saved in this browser.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Telegram bot</legend>
+      <div class="tg-state"><span id="tg-state"></span>
+        <span class="spacer"></span>
+        <button id="tg-setup-btn">Set up bot…</button>
+        <button id="tg-test-btn">Send test message</button>
+        <button id="tg-disconnect-btn" class="danger-ghost">Disconnect</button></div>
+      <label class="row">Machine name <input id="s-machine"></label>
+      <label class="check"><input type="checkbox" id="s-tg-enabled"> Bot enabled</label>
+      <label class="row">Allowed users/groups <input id="s-tg-ids" placeholder="Telegram IDs, comma separated (send /whoami to the bot)"></label>
+      <label class="row">Notify chats <input id="s-tg-chats" placeholder="empty = the allowed IDs; a group ID works too"></label>
+      <label class="row">Progress message every <span class="inline"><input type="number" id="s-tg-pct" min="0" max="100"> %</span></label>
+      <label class="row">…and/or every <span class="inline"><input type="number" id="s-tg-min" min="0" max="1440"> minutes</span></label>
+      <label class="check"><input type="checkbox" id="s-tg-start"> Notify when jobs start</label>
+      <label class="check"><input type="checkbox" id="s-tg-finish"> Notify when jobs finish</label>
+      <label class="check"><input type="checkbox" id="s-tg-errors"> Notify on errors</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Defaults</legend>
+      <label class="row">Parallel transfers <input type="number" id="s-threads" min="1" max="128"></label>
+      <label class="row">Retries per file <input type="number" id="s-retries" min="0" max="1000"></label>
+      <label class="check"><input type="checkbox" id="s-resume"> Resume interrupted runs when the service starts</label>
+    </fieldset>
+    <div class="toolbar end"><button id="s-undo">Undo changes</button><button class="primary" id="s-save">Save settings</button></div>
+
+    <fieldset>
+      <legend>Web login</legend>
+      <form id="pw-form" class="stack">
+        <input type="text" name="username" autocomplete="username" hidden>
+        <label class="row">Current password <input type="password" id="pw-current" autocomplete="current-password" required></label>
+        <label class="row">New password <input type="password" id="pw-new" autocomplete="new-password" minlength="8" required></label>
+        <label class="row">Repeat new password <input type="password" id="pw-new2" autocomplete="new-password" minlength="8" required></label>
+        <div class="toolbar end"><button class="primary" type="submit">Change password</button></div>
+      </form>
+    </fieldset>
+
+    <fieldset>
+      <legend>About this server</legend>
+      <dl class="about" id="about"></dl>
+    </fieldset>
+  </section>
+</div>
+
+<!-- job editor -->
+<dialog id="job-dlg" class="dlg wide-dlg">
+  <form method="dialog" id="job-form">
+    <h2 id="job-title">New copy</h2>
+    <div class="grid2">
+      <label>Name <input id="j-name" placeholder="needed to save it as a job"></label>
+      <label>Mode <select id="j-mode">
+        <option value="copy">Copy new and changed files</option>
+        <option value="mirror">Mirror (make identical)</option>
+        <option value="move">Move (delete from source after copy)</option></select></label>
+      <label class="span2">Source <span class="path"><input id="j-source" required placeholder="/data/photos, sftp://user@host/path, remote:path">
+        <button type="button" data-browse="j-source">Browse…</button></span></label>
+      <label class="span2">Destination <span class="path"><input id="j-dest" required placeholder="/backup/photos">
+        <button type="button" data-browse="j-dest">Browse…</button></span></label>
+      <label>Replaced / extra files <select id="j-delete">
+        <option value="archive">Keep old versions in .ferry-archive</option>
+        <option value="confirm">Ask me before deleting/overwriting</option>
+        <option value="delete">Delete directly (like robocopy /MIR)</option></select></label>
+      <label>Overwrite <select id="j-overwrite">
+        <option value="different">When different (size/time)</option><option value="newer">Only when newer</option>
+        <option value="checksum">When content differs (checksum)</option><option value="always">Always</option>
+        <option value="never">Never (only new files)</option></select></label>
+    </div>
+    <div class="subtabs" role="tablist">
+      <button type="button" data-sub="speed" aria-selected="true">Speed &amp; schedule</button>
+      <button type="button" data-sub="filters">Filters</button>
+      <button type="button" data-sub="perms">Permissions</button>
+    </div>
+    <div class="subtab grid2" data-sub="speed">
+      <label>Verify copies <select id="j-verify"><option value="none">No</option><option value="xxhash">xxHash (fast)</option><option value="sha256">SHA-256</option></select></label>
+      <label>Parallel transfers <input type="number" id="j-threads" min="1" max="128"></label>
+      <label>Retries per file <input type="number" id="j-retries" min="0" max="1000"></label>
+      <label>Bandwidth limit <input id="j-bwlimit" placeholder="e.g. 20M = 20 MB/s; empty = unlimited"></label>
+      <label class="span2">Limit by time <input id="j-bwsched" placeholder="e.g. mon-fri 09:00-18:00=5M; sat 10:00-12:00=1M"></label>
+      <label>Run only during <input id="j-windows" placeholder="e.g. 22:00-06:00 (comma separated)"></label>
+      <label>Schedule <input id="j-schedule" placeholder="cron, e.g. 0 2 * * * (daily 02:00), @hourly"></label>
+      <label class="check span2"><input type="checkbox" id="j-watch"> Live sync: copy changes as soon as they happen</label>
+      <label class="check span2"><input type="checkbox" id="j-notify" checked> Telegram notifications for this job</label>
+    </div>
+    <div class="subtab grid2" data-sub="filters" hidden>
+      <label>Include files <input id="j-include" placeholder="*.jpg, *.png (empty = all)"></label>
+      <label>Exclude files <input id="j-exclude" placeholder="*.tmp, thumbs.db"></label>
+      <label>Exclude folders <input id="j-exdirs" placeholder="node_modules, .cache"></label>
+      <label>Min size <input id="j-minsize" placeholder="e.g. 1k"></label>
+      <label>Max size <input id="j-maxsize" placeholder="e.g. 4G"></label>
+      <label>Max age <input id="j-maxage" placeholder="e.g. 30d"></label>
+      <p class="muted small span2">Tip: a <code>.ferryignore</code> file in the source works like .gitignore.</p>
+    </div>
+    <div class="subtab grid2" data-sub="perms" hidden>
+      <label class="check"><input type="checkbox" id="j-m-times" checked> Timestamps</label>
+      <label class="check"><input type="checkbox" id="j-m-perms" checked> Permissions / attributes</label>
+      <label class="check"><input type="checkbox" id="j-m-acl" checked> NTFS permissions (ACL)</label>
+      <label class="check"><input type="checkbox" id="j-m-owner"> Owner (needs admin/root)</label>
+      <label class="check"><input type="checkbox" id="j-m-xattrs" checked> Extended attributes</label>
+      <label>Symbolic links <select id="j-symlinks"><option value="copy">Copy links as links</option>
+        <option value="follow">Copy what they point to</option><option value="skip">Skip links</option></select></label>
+    </div>
+    <p class="error" id="job-error" role="alert"></p>
+    <footer class="dlg-actions">
+      <label class="check"><input type="checkbox" id="j-dry"> Dry run (only show what would happen)</label>
+      <span class="spacer"></span>
+      <button type="button" data-close>Cancel</button>
+      <button type="button" id="job-save">Save job</button>
+      <button type="button" class="primary" id="job-run">Run now</button>
+    </footer>
+  </form>
+</dialog>
+
+<!-- folder picker -->
+<dialog id="fs-dlg" class="dlg">
+  <h2>Choose a folder on the server</h2>
+  <div class="fs-bar"><select id="fs-roots" aria-label="Places"></select>
+    <input id="fs-path" aria-label="Folder"><button type="button" id="fs-go">Go</button></div>
+  <ul id="fs-list" class="fs-list"></ul>
+  <div class="fs-bar"><label class="check"><input type="checkbox" id="fs-hidden"> Show hidden folders</label>
+    <span class="spacer"></span><button type="button" id="fs-mkdir">New folder…</button></div>
+  <p class="error" id="fs-error" role="alert"></p>
+  <footer class="dlg-actions"><span class="spacer"></span>
+    <button type="button" data-close>Cancel</button><button type="button" class="primary" id="fs-choose">Choose this folder</button></footer>
+</dialog>
+
+<!-- text viewer (log / errors) -->
+<dialog id="text-dlg" class="dlg wide-dlg">
+  <h2 id="text-title"></h2>
+  <pre id="text-body" class="textview"></pre>
+  <footer class="dlg-actions"><span class="spacer"></span><button type="button" class="primary" data-close>Close</button></footer>
+</dialog>
+
+<!-- confirm deletions/overwrites -->
+<dialog id="confirm-dlg" class="dlg">
+  <h2>Confirm changes</h2>
+  <p id="confirm-text"></p>
+  <details><summary>Examples</summary><pre id="confirm-sample" class="textview small"></pre></details>
+  <footer class="dlg-actions wrap">
+    <button type="button" id="confirm-cancel" class="danger-ghost">Cancel run</button><span class="spacer"></span>
+    <button type="button" id="confirm-skip">Copy, but skip deletions/overwrites</button>
+    <button type="button" class="primary" id="confirm-all">Apply all</button></footer>
+</dialog>
+
+<!-- telegram setup -->
+<dialog id="tg-dlg" class="dlg">
+  <h2>Connect a Telegram bot</h2>
+  <p><b>1.</b> In Telegram, open <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a>,
+    send <code>/newbot</code>, pick a name and copy the token it gives you.</p>
+  <p class="muted small">Use one bot per machine. To control several machines from one place, put their bots in one group.</p>
+  <label>Bot token <span class="path"><input id="tg-token" type="password" autocomplete="off" placeholder="123456789:AA…">
+    <button type="button" id="tg-check">Check token</button></span></label>
+  <label>Machine name <input id="tg-machine"></label>
+  <p id="tg-token-state"></p>
+  <div id="tg-step2" hidden>
+    <p><b>2.</b> <span id="tg-step2-text"></span></p>
+    <ul id="tg-found" class="plain"></ul>
+    <p class="muted" id="tg-waiting">Waiting for messages…</p>
+  </div>
+  <footer class="dlg-actions"><span class="spacer"></span>
+    <button type="button" id="tg-cancel">Cancel</button>
+    <button type="button" class="primary" id="tg-finish" disabled>Finish and connect</button></footer>
+</dialog>
+
+<!-- question (replaces the browser's confirm/prompt boxes) -->
+<dialog id="ask-dlg" class="dlg">
+  <form method="dialog" id="ask-form">
+    <h2 id="ask-title"></h2>
+    <p id="ask-text"></p>
+    <input id="ask-input" hidden>
+    <footer class="dlg-actions"><span class="spacer"></span>
+      <button type="button" id="ask-no">Cancel</button><button type="submit" class="primary" id="ask-yes">OK</button></footer>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

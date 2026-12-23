@@ -32,7 +32,8 @@ COMMON = [
 ]
 ICONS = ROOT / "packaging" / "icons"
 # window/tray icons are loaded from ferry/assets at runtime
-COMMON += ["--add-data", f"{ROOT / 'ferry' / 'assets'}{os.pathsep}ferry/assets"]
+COMMON += ["--add-data", f"{ROOT / 'ferry' / 'assets'}{os.pathsep}ferry/assets",
+           "--add-data", f"{ROOT / 'ferry' / 'webui'}{os.pathsep}ferry/webui"]   # web interface pages
 if IS_WIN:
     COMMON += ["--icon", str(ICONS / "ferry.ico")]          # Explorer, taskbar, Start menu
 elif IS_MAC:

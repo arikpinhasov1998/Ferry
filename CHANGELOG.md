@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### New
+- **Web interface** for Linux servers (also works on desktops): everything the desktop app does, in any browser
+  or phone — live progress, pause/resume/cancel, confirm deletions, jobs with schedules and live sync, history,
+  logs and errors, Telegram setup, settings, light/dark/system theme, plus a folder browser for the server.
+  - `ferry web run` runs it once in the terminal; `sudo ferry web install` installs the systemd service
+    `ferry-web` that starts at boot (data in `/var/lib/ferry`, binary in `/opt/ferry`); `ferry web
+    status|passwd|uninstall|enable|disable`.
+  - One admin password (scrypt), HttpOnly SameSite session cookie, CSRF token, login lockout after wrong
+    passwords, strict Content-Security-Policy; optional HTTPS with a self-signed certificate or your own.
+- Release builds are smoke-tested with the web interface on Windows, macOS and Linux.
+
 ## 1.2.0 — 2026-11-14
 
 ### New

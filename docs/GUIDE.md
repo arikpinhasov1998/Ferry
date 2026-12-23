@@ -24,7 +24,7 @@ starts very simple and gets more detailed as you go. You don't have to read it a
 10. [Checking that copies are perfect](#10-checking-that-copies-are-perfect)
 11. [Other computers and clouds](#11-other-computers-and-clouds)
 12. [Permissions, dates and links](#12-permissions-dates-and-links)
-13. [The background helper (service)](#13-the-background-helper-service)
+13. [The background helper (service)](#13-the-background-helper-service) · [web interface on a Linux server](#the-web-interface-on-a-linux-server)
 14. [The Telegram bot](#14-the-telegram-bot)
 15. [For robocopy users](#15-for-robocopy-users)
 16. [Settings file](#16-settings-file)
@@ -726,6 +726,97 @@ stored in your settings, so other people on the network can't control it.
 **Interrupted runs** (logout, shutdown, crash) continue automatically when the helper starts again. Turn that off
 in Settings (*Resume interrupted runs…*) or with `ferry config set auto_resume false`.
 
+### The web interface on a Linux server
+
+On a server (a NAS, a home server, a machine in a rack…) there is no screen for the desktop app. Ferry can then
+show **the same app as a web page**: open it from any computer or phone on your network, sign in, and do
+everything the desktop app does — start copies, watch the progress bars, pause/cancel, confirm deletions, create
+and schedule jobs, read logs and errors, set up Telegram — plus a **folder browser** to pick folders on the server.
+
+![Web interface](images/web-activity.jpg)
+
+<details>
+<summary>Dark mode and phone</summary>
+
+![Web interface, dark](images/web-activity-dark.jpg)
+![Web interface on a phone](images/web-phone.jpg)
+</details>
+
+#### Try it once (runs until you press Ctrl+C)
+
+```bash
+./ferry web run
+```
+
+The first time it asks you to choose a **password** (the user name is `admin`). Then it prints the addresses:
+
+```
+Ferry web interface:
+  http://192.168.1.20:8765/
+  http://localhost:8765/
+```
+
+Open one of them in a browser on any device in your network and sign in. Stop it with **Ctrl+C** — copies that
+were still running continue automatically the next time Ferry starts.
+
+Useful options: `--port 9000` (another port), `--host 127.0.0.1` (only from the server itself, e.g. through an
+SSH tunnel), `--https` (encrypted, see below), `--cert FILE --key FILE` (your own certificate).
+
+#### Keep it running all the time (starts when the server boots)
+
+```bash
+sudo ./ferry web install
+```
+
+That's it. Ferry:
+
+1. asks for the web password (if none is set yet),
+2. copies itself to `/opt/ferry` (so you can delete the downloaded folder) and adds the `ferry` command,
+3. keeps its jobs, history and settings in `/var/lib/ferry`,
+4. installs and starts the systemd service **`ferry-web`**, which starts at every boot — nobody has to be logged in,
+5. prints the address to open.
+
+| Option | Meaning |
+|---|---|
+| `--port 9000` | another port (default 8765) |
+| `--https` | encrypted connection with a self-signed certificate |
+| `--host 127.0.0.1` | only reachable from the server itself |
+| `--user backup` | run as this Linux user instead of `root` (it then only reaches that user's files) |
+
+It runs as **root** by default, so it can read every file and keep owners and permissions exactly. Managing it:
+
+```bash
+sudo ferry web status            # running? where?
+sudo systemctl status ferry-web  # the systemd view
+sudo journalctl -u ferry-web     # its log
+sudo ferry web passwd            # new password
+sudo ferry status                # the usual commands talk to the server's Ferry when run with sudo
+sudo ferry web uninstall         # remove the service (keeps /var/lib/ferry; add --purge to delete it too)
+```
+
+To update: download the new version and run `sudo ./ferry web install` again — jobs and settings are kept.
+
+#### Security
+
+- **Sign-in:** one user (`admin`) with your password. The password is stored only as a scrypt hash. After 5
+  wrong passwords that address has to wait (30 seconds, growing up to 15 minutes).
+- **Sessions** end after 12 hours without activity, and when you press **Sign out**. Changing the password
+  signs out every other browser.
+- **Your network only:** Ferry listens on all the server's addresses so your devices can reach it. Don't forward
+  the port from your internet router. For access from outside, use a VPN (WireGuard, Tailscale…) or an SSH tunnel:
+  `ssh -L 8765:localhost:8765 me@server` and open `http://localhost:8765`.
+- **HTTPS:** with `--https` the connection is encrypted. Ferry makes its own (self-signed) certificate, so the
+  browser warns once — choose *Advanced → Continue*. Plain HTTP is fine on a trusted home network; use HTTPS on
+  shared networks.
+- The web page **can't** change where Ferry listens, its HTTPS settings or the sign-in name, and can't stop the
+  service — that's done on the server (`ferry web …`).
+- The firewall must allow the port, e.g. `sudo ufw allow 8765/tcp`.
+
+#### On a desktop computer too
+
+The web page also works next to the desktop app: `ferry web enable` turns it on for your normal background
+helper (and `ferry web disable` off again), so you can check your PC from your phone at home.
+
 ---
 
 ## 14. The Telegram bot
@@ -971,6 +1062,10 @@ ferry confirm NAME      ferry errors NAME        ferry log NAME
 
 # apps, helper, bot, menu shortcut
 ferry gui     ferry tui     ferry service install     ferry telegram setup     ferry shortcut install
+
+# web interface (Linux server)
+ferry web run                 # once, until Ctrl+C
+sudo ferry web install        # always, starts at boot (ferry web status | passwd | uninstall)
 
 # robocopy style
 ferry robo C:\src D:\dst /MIR /R:2 /W:5 /MT:16 /LOG:copy.log

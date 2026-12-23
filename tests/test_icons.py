@@ -25,7 +25,7 @@ def test_icon_files_exist_and_are_valid():
 
 def test_assets_are_packaged():
     text = (ROOT / "pyproject.toml").read_text()
-    assert 'ferry = ["assets/*"]' in text
+    assert '"assets/*"' in text and '"webui/*"' in text
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux app menu")

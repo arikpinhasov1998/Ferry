@@ -41,9 +41,13 @@ def setup_daemon_logging() -> logging.Logger:
 
 
 class Daemon:
-    def __init__(self, config: Config | None = None):
+    def __init__(self, config: Config | None = None, web: dict | None = None):
+        """web: None = start the browser interface only if web.enabled is set in the config;
+        a dict (possibly empty) = always start it, with these overrides (host, port, tls, cert, key)."""
         from ferry.jobs import RunManager
         self.config = config or Config()
+        self.web_overrides = web
+        self.web = None
         self.log = setup_daemon_logging()
         self.manager = RunManager(self.config)
         self.started = time.time()
@@ -91,6 +95,8 @@ class Daemon:
         except Exception:
             self.log.exception("resume failed")
         self.api.serve()   # only now, so clients never see a half-started service
+        if self.web_overrides is not None or self.config.get("web.enabled"):
+            self.start_web()
         while not self.stop_event.wait(15):
             self.refresh_watchers()
         self._shutdown()
@@ -112,10 +118,28 @@ class Daemon:
         if self.telegram:
             self.telegram.stop()
         self.manager.shutdown()
+        if self.web:
+            self.web.stop()
         if self.api:
             self.api.stop()
 
     # -------------------------------------------------------------- helpers --
+    def start_web(self):
+        from ferry.web import WebServer
+        try:
+            self.web = WebServer(self, self.web_overrides or {})
+        except OSError as e:
+            self.log.error("web interface: cannot listen on port %s: %s",
+                           (self.web_overrides or {}).get("port") or self.config.get("web.port"), e)
+            print(f"Ferry web interface could not start: {e}", file=sys.stderr, flush=True)
+            return
+        self.web.serve()
+        if not self.config.get("web.password_hash"):
+            self.log.warning("web interface: no password set yet - run 'ferry web passwd'")
+        for u in self.web.urls():
+            self.log.info("web interface: %s", u)
+        print("Ferry web interface:\n  " + "\n  ".join(self.web.urls()), flush=True)
+
     def refresh_watchers(self):
         if self.watchers:
             try:
@@ -163,6 +187,7 @@ class Daemon:
             "telegram": bool(self.telegram and self.telegram.running),
             "telegram_bot": self.telegram.username if self.telegram else None,
             "telegram_error": self.telegram.last_error if self.telegram else None,
+            "web": self.web.urls() if self.web else [],
             "watching": sorted(self.watchers.watchers) if self.watchers else [],
         }
 

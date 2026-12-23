@@ -1,0 +1,13 @@
+{
+  "name": "Ferry",
+  "short_name": "Ferry",
+  "description": "Copy and sync files, folders and permissions",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0d47a1",
+  "theme_color": "#1565c0",
+  "icons": [
+    {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"},
+    {"src": "/icon-192.png", "sizes": "256x256", "type": "image/png"}
+  ]
+}

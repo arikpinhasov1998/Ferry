@@ -49,7 +49,7 @@ version = { attr = "ferry.__version__" }
 include = ["ferry*"]
 
 [tool.setuptools.package-data]
-ferry = ["assets/*"]
+ferry = ["assets/*", "webui/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
