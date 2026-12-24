@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 — 2026-12-24
 
 ### New
 - **Web interface** for Linux servers (also works on desktops): everything the desktop app does, in any browser
@@ -14,6 +14,14 @@
   - For scripts and containers: `FERRY_WEB_PASSWORD` sets the first password, `ferry web passwd --stdin`
     reads a new one from standard input.
 - Release builds are smoke-tested with the web interface on Windows, macOS and Linux.
+
+### Fixed
+- Right after a copy finished, Telegram's `/history` and the History tab could briefly say "no finished runs
+  yet"; a run now counts as running until it is written to the history.
+
+### Behind the scenes
+- macOS tests run on Intel runners (GitHub's Apple-silicon runners were often unavailable); Apple silicon is still
+  covered by the build, which runs the built program there.
 
 ## 1.2.0 — 2026-11-14
 
