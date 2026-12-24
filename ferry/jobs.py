@@ -202,8 +202,10 @@ class RunManager:
             return sorted(matches, key=lambda r: r.id)[-1] if matches else None
 
     def active(self) -> list[Run]:
+        """Runs still working - including the moment after "done" until they are written to history."""
         with self.lock:
-            return [r for r in self.runs.values() if r.engine.phase not in Phase.FINAL]
+            return [r for r in self.runs.values()
+                    if r.engine.phase not in Phase.FINAL or (r.thread is not None and r.thread.is_alive())]
 
     def all_runs(self) -> list[Run]:
         with self.lock:

@@ -157,6 +157,7 @@ def test_telegram_commands(daemon, tmp_path):
     wait_for(lambda: not d.manager.active())
     out = msg("/status photos")
     assert "done" in out and "1 / 1 files" in out
+    wait_for(lambda: d.manager.history(1))             # history is written just after "done"
     assert "Recent runs" in msg("/history")
     msg("/log photos")
     assert fake.docs and fake.docs[-1][1].endswith(".log")
