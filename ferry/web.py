@@ -91,20 +91,20 @@ def password_problem(pw: str) -> str | None:
 
 # --------------------------------------------------------------- network --
 def local_addresses() -> list[str]:
-    """This machine's IPv4 addresses on the network (best effort)."""
+    """This machine's main IPv4 address on the network (best effort).
+
+    Found by "connecting" a UDP socket (no packet is sent). Deliberately no lookup of the
+    computer's own name: on some machines (macOS especially) that waits for DNS for many seconds.
+    """
     found = []
-    try:                                     # the address used for outgoing traffic (no packet is sent)
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("192.0.2.1", 9))
-            found.append(s.getsockname()[0])
-    except OSError:
-        pass
-    try:
-        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            found.append(info[4][0])
-    except OSError:
-        pass
-    return [a for a in dict.fromkeys(found) if not a.startswith("127.")]
+    for probe in ("192.0.2.1", "10.255.255.255"):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect((probe, 9))
+                found.append(s.getsockname()[0])
+        except OSError:
+            pass
+    return [a for a in dict.fromkeys(found) if not a.startswith(("127.", "0."))]
 
 
 def urls(cfg) -> list[str]:
