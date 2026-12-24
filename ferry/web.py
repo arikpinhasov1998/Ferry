@@ -127,10 +127,13 @@ def ensure_self_signed(directory: Path) -> tuple[Path, Path]:
     from cryptography.x509.oid import NameOID
     pk = ec.generate_private_key(ec.SECP256R1())
     host = socket.gethostname()
-    names = [x509.DNSName(host), x509.DNSName("localhost")]
+    names = [x509.DNSName("localhost")]
+    if host and len(host) <= 253:
+        names.insert(0, x509.DNSName(host))
     for a in local_addresses() + ["127.0.0.1"]:
         names.append(x509.IPAddress(ipaddress.ip_address(a)))
-    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"Ferry on {host}")])
+    # a certificate's common name is limited to 64 characters; long host names are cut
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"Ferry on {host}"[:64])])
     now = datetime.datetime.now(datetime.timezone.utc)
     certificate = (x509.CertificateBuilder().subject_name(subject).issuer_name(subject)
                    .public_key(pk.public_key()).serial_number(x509.random_serial_number())

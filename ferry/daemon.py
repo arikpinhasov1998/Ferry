@@ -133,6 +133,10 @@ class Daemon:
                            (self.web_overrides or {}).get("port") or self.config.get("web.port"), e)
             print(f"Ferry web interface could not start: {e}", file=sys.stderr, flush=True)
             return
+        except Exception as e:              # e.g. a bad certificate file: say so instead of failing silently
+            self.log.exception("web interface could not start")
+            print(f"Ferry web interface could not start: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            return
         self.web.serve()
         if not self.config.get("web.password_hash"):
             self.log.warning("web interface: no password set yet - run 'ferry web passwd'")

@@ -246,3 +246,15 @@ def test_password_changed_from_cli_works_without_restart(web):
     other.set("web.password_hash", hash_password("from the terminal"))
     assert Browser(base).login("from the terminal")[0] == 200
     assert Browser(base).login()[0] == 401
+
+
+def test_self_signed_certificate_with_very_long_host_name(tmp_path, monkeypatch):
+    pytest.importorskip("cryptography")
+    from cryptography import x509
+
+    from ferry import web
+    monkeypatch.setattr(web.socket, "gethostname", lambda: "runner-" + "x" * 90 + ".local")
+    cert, key = web.ensure_self_signed(tmp_path)
+    c = x509.load_pem_x509_certificate(cert.read_bytes())
+    cn = c.subject.get_attributes_for_oid(x509.oid.NameOID.COMMON_NAME)[0].value
+    assert len(cn) <= 64 and cn.startswith("Ferry on runner-")
