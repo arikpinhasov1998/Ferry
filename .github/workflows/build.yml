@@ -67,6 +67,7 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then F=dist/ferry.exe; else F=dist/ferry; fi
           export FERRY_HOME="$PWD/smoke/web-home"
+          export FERRY_WEB_PASSWORD="smoke-test-password"
           $F config set api.port 47995
           $F web run --host 127.0.0.1 --port 18765 > smoke/web.log 2>&1 &
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:18765/app.js > /dev/null && break; sleep 1; done

@@ -796,6 +796,10 @@ sudo ferry web uninstall         # remove the service (keeps /var/lib/ferry; add
 
 To update: download the new version and run `sudo ./ferry web install` again — jobs and settings are kept.
 
+**Without typing (scripts, containers, provisioning tools):** set the environment variable
+`FERRY_WEB_PASSWORD` before `ferry web run` or `sudo -E ferry web install` (it's used only when no password is
+set yet), or pipe a new one in: `echo "$NEW_PASSWORD" | sudo ferry web passwd --stdin`.
+
 #### Security
 
 - **Sign-in:** one user (`admin`) with your password. The password is stored only as a scrypt hash. After 5

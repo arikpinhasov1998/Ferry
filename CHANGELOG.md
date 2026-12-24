@@ -11,6 +11,8 @@
     status|passwd|uninstall|enable|disable`.
   - One admin password (scrypt), HttpOnly SameSite session cookie, CSRF token, login lockout after wrong
     passwords, strict Content-Security-Policy; optional HTTPS with a self-signed certificate or your own.
+  - For scripts and containers: `FERRY_WEB_PASSWORD` sets the first password, `ferry web passwd --stdin`
+    reads a new one from standard input.
 - Release builds are smoke-tested with the web interface on Windows, macOS and Linux.
 
 ## 1.2.0 — 2026-11-14

@@ -258,3 +258,22 @@ def test_self_signed_certificate_with_very_long_host_name(tmp_path, monkeypatch)
     c = x509.load_pem_x509_certificate(cert.read_bytes())
     cn = c.subject.get_attributes_for_oid(x509.oid.NameOID.COMMON_NAME)[0].value
     assert len(cn) <= 64 and cn.startswith("Ferry on runner-")
+
+
+def test_password_from_environment_and_stdin(monkeypatch):
+    import argparse
+    import io
+
+    from ferry import cli
+    cfg = Config()
+    monkeypatch.setenv("FERRY_WEB_PASSWORD", "from env 123")
+    assert cli._ensure_web_password(cfg) is None
+    assert check_password("from env 123", cfg.get("web.password_hash"))
+    monkeypatch.setenv("FERRY_WEB_PASSWORD", "other one 456")       # never overwrites an existing password
+    cli._ensure_web_password(cfg)
+    assert check_password("from env 123", cfg.get("web.password_hash"))
+    monkeypatch.setattr(cli.sys, "stdin", io.StringIO("piped password\n"))
+    assert cli.cmd_web(argparse.Namespace(web_cmd="passwd", username=None, stdin=True)) == 0
+    assert check_password("piped password", Config().get("web.password_hash"))
+    monkeypatch.setattr(cli.sys, "stdin", io.StringIO("short\n"))
+    assert cli.cmd_web(argparse.Namespace(web_cmd="passwd", username=None, stdin=True)) == 2

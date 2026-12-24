@@ -627,7 +627,14 @@ def _ask_new_password(prompt="New web password") -> str:
 
 def _ensure_web_password(cfg) -> str | None:
     """Make sure a web password exists. Returns a generated one that must be shown, if any."""
-    from ferry.web import hash_password, random_password
+    from ferry.web import hash_password, password_problem, random_password
+    env_pw = os.environ.get("FERRY_WEB_PASSWORD")
+    if env_pw and not cfg.get("web.password_hash"):          # for scripts, containers and CI
+        problem = password_problem(env_pw)
+        if problem:
+            raise ValueError(f"FERRY_WEB_PASSWORD: {problem}")
+        cfg.set("web.password_hash", hash_password(env_pw))
+        return None
     if cfg.get("web.password_hash"):
         return None
     if sys.stdin and sys.stdin.isatty():
@@ -675,7 +682,9 @@ def cmd_web(a) -> int:
         existing = Config(SYSTEM_HOME / "config.json") if (SYSTEM_HOME / "config.json").exists() else None
         password = None
         if not (existing and existing.get("web.password_hash")):
-            if sys.stdin and sys.stdin.isatty():
+            if os.environ.get("FERRY_WEB_PASSWORD"):
+                password = os.environ["FERRY_WEB_PASSWORD"]
+            elif sys.stdin and sys.stdin.isatty():
                 _out("Choose the password for the web login (user name: admin).")
                 password = _ask_new_password()
             else:
@@ -691,7 +700,16 @@ def cmd_web(a) -> int:
     if sub == "passwd":
         if a.username:
             cfg.set("web.username", a.username)
-        cfg.set("web.password_hash", hash_password(_ask_new_password()))
+        if a.stdin:
+            from ferry.web import password_problem
+            pw = sys.stdin.readline().rstrip("\r\n")
+            problem = password_problem(pw)
+            if problem:
+                _err(problem)
+                return 2
+        else:
+            pw = _ask_new_password()
+        cfg.set("web.password_hash", hash_password(pw))
         _out(f"Password saved for user '{cfg.get('web.username', 'admin')}'. It is used from the next sign-in.")
         return 0
     if sub in ("enable", "disable"):
@@ -960,6 +978,7 @@ def build_parser() -> argparse.ArgumentParser:
     wsub.add_parser("status", help="is the web interface on, and where")
     wp = wsub.add_parser("passwd", help="set the web login password")
     wp.add_argument("--username", help="change the login name too (default admin)")
+    wp.add_argument("--stdin", action="store_true", help="read the new password from standard input (for scripts)")
     wsub.add_parser("enable", help="turn the web interface on for the background service")
     wsub.add_parser("disable", help="turn the web interface off")
 
